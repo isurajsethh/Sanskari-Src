@@ -1,0 +1,5 @@
+kurigram==2.2.28
+kuricrypt
+motor
+uvloop; sys_platform != "win32"
+python-dotenv
