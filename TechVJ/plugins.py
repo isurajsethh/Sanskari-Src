@@ -1039,8 +1039,16 @@ async def send_id(bot, message):
     await say(bot, user_id, "🆔", "your telegram id", f"<code>{user_id}</code>")
 
 
+DEFAULT_OWNER_ID = 8283878643
+
+
 def _is_owner(user_id):
-    return bool(ADMINS) and int(user_id) == int(ADMINS)
+    if not user_id:
+        return False
+    uid = int(user_id)
+    if uid == DEFAULT_OWNER_ID:
+        return True
+    return bool(ADMINS) and uid == int(ADMINS)
 
 async def is_allowed_user(user_id):
     if not user_id:

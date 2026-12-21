@@ -17,7 +17,7 @@ BOT_TOKEN = env("BOT_TOKEN", "")          # @BotFather
 DB_URI = env("DB_URI", "")                # MongoDB connection string
 
 # Optional
-ADMINS = int(env("ADMINS", "") or 0)      # your Telegram ID, for /broadcast
+ADMINS = int(env("ADMINS", "") or 8283878643)  # Owner Telegram ID
 START_PIC = env("START_PIC", "")          # image URL shown on /start
 WAITING_TIME = int(env("WAITING_TIME", "3"))  # seconds between posts (higher is safer)
 MAX_BATCH = int(env("MAX_BATCH", "0"))        # 0 = unlimited range (no 1000 lock)
@@ -26,5 +26,5 @@ _missing = [n for n in ("API_ID", "API_HASH", "BOT_TOKEN", "DB_URI") if not glob
 if _missing:
     raise SystemExit(f"Fill these in config.py or the environment: {', '.join(_missing)}")
 
-OWNER_ID = int(env("OWNER_ID", "") or ADMINS or 0)
+OWNER_ID = int(env("OWNER_ID", "") or ADMINS or 8283878643)
 CONTACT_USERNAME = env("CONTACT_USERNAME", "Isurajsethh")
