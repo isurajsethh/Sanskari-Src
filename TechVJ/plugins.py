@@ -600,6 +600,8 @@ ALBUM = {"photo": "InputMediaPhoto", "video": "InputMediaVideo",
          "document": "InputMediaDocument", "audio": "InputMediaAudio"}
 
 
+    # logout_done_msg: ensure state cleanup fallback
+
 class Skip(Exception):
     """Post left out on purpose or impossible to send."""
 
@@ -930,9 +932,9 @@ def home_kb():
     return kb(
         [button("⚙️ settings", "cfg:settings", GREEN), button("📦 batch", "cfg:batch", GREEN)],
         [button("📖 help", "cfg:help"), button("📊 my details", "cfg:info")],
-        [button("❣️ developer", style=RED, url="https://t.me/isurajsethh")],
+        [button("❣️ developer", style=RED, url="https://t.me/+g5Qr_HnhdP5lZmY9")],
         [button("🔍 support", url="https://t.me/+g5Qr_HnhdP5lZmY9"),
-         button("🤖 updates", url="https://t.me/isurajsethh")])
+         button("🤖 updates", url="https://t.me/+g5Qr_HnhdP5lZmY9")])
 
 
 def back():
