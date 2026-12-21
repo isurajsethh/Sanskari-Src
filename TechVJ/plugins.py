@@ -37,9 +37,8 @@ from pyrogram.types import (
     User
 )
 
-from config import OWNER_ID, ADMINS, API_HASH, API_ID, MAX_BATCH, START_PIC, WAITING_TIME
+from config import ADMINS, API_HASH, API_ID, MAX_BATCH, START_PIC, WAITING_TIME
 from TechVJ.db import db
-from TechVJ.sanskari_modules import sync_job_start, sync_job_item, sync_transfer_progress, sync_job_finish, wait_if_paused
 
 
 # ======================================================================
@@ -515,7 +514,7 @@ async def finish_login(bot, user_id, state):
 
 
 async def login_step(bot, user_id, state, text):
-    async def say(msg):
+    async def reply(msg):
         await say(bot, user_id, "🔐", "login", msg, markup=cancel_kb())
 
     async def fail(msg):
@@ -525,23 +524,24 @@ async def login_step(bot, user_id, state, text):
     try:
         if state["step"] == "phone":
             phone = "+" + "".join(c for c in text if c.isdigit())
+            await reply("ओटीपी का रिक्वेस्ट कर रहा हूं...")
             client = user_client(f"login_{user_id}")
             state["client"] = client
             await client.connect()
             code = await client.send_code(phone)
             state.update(step="code", phone=phone, hash=code.phone_code_hash)
-            await say("OTP sent to your Telegram account.\n\n"
-                      "Send it with spaces: if the OTP is <code>12345</code>, send <code>1 2 3 4 5</code>.")
+            await reply("ओटीपी भेजा गया कृपया दर्ज करें।\n\n"
+                        "एक स्पेस करके डालें — उदाहरण: अगर ओटीपी <code>12345</code> है, तो <code>1 2 3 4 5</code> लिखकर भेजें।")
 
         elif state["step"] == "code":
             code = "".join(c for c in text if c.isdigit())
             try:
                 result = await state["client"].sign_in(state["phone"], state["hash"], code)
             except PhoneCodeInvalid:
-                return await say("Wrong OTP. Send it again.")
+                return await reply("गलत ओटीपी है। कृपया फिर से भेजें (उदाहरण: 1 2 3 4 5)।")
             except SessionPasswordNeeded:
                 state["step"] = "password"
-                return await say("Two-step verification is on. Send your password.")
+                return await reply("Two-Step Verification (2FA) चालू है। कृपया अपना पासवर्ड भेजें।")
             if not isinstance(result, User):
                 return await fail("No Telegram account exists for this number.")
             await finish_login(bot, user_id, state)
@@ -550,7 +550,7 @@ async def login_step(bot, user_id, state, text):
             try:
                 await state["client"].check_password(password=text)
             except PasswordHashInvalid:
-                return await say("Wrong password. Send it again.")
+                return await reply("गलत पासवर्ड है। कृपया फिर से भेजें।")
             await finish_login(bot, user_id, state)
 
     except PhoneNumberInvalid:
@@ -690,7 +690,6 @@ async def send_plain(job, msg, kind):
 async def progress(current, total, client, job, label):
     if job.cancelled():
         client.stop_transmission()
-    sync_transfer_progress(job.user_id, label, current, total)
     now = time.monotonic()
     if now - job.last_edit >= 8 and total:
         job.last_edit = now
@@ -923,9 +922,9 @@ def home_kb():
     return kb(
         [button("⚙️ settings", "cfg:settings", GREEN), button("📦 batch", "cfg:batch", GREEN)],
         [button("📖 help", "cfg:help"), button("📊 my details", "cfg:info")],
-        [button("❣️ developer", style=RED, url="https://t.me/isurajsethh")],
-        [button("🔍 support", url="https://t.me/isurajsethh"),
-         button("🤖 updates", url="https://t.me/isurajsethh")])
+        [button("❣️ developer", style=RED, url="https://t.me/Isurajsethh")],
+        [button("🔍 support", url="https://t.me/mr_sanskari_i"),
+         button("🤖 updates", url="https://t.me/Mr_Sanskari_Hub")])
 
 
 def back():
@@ -968,31 +967,239 @@ async def info_screen(user):
     return "📊", "my details", body, "", back()
 
 
-@Client.on_message(filters.command("start") & filters.private & filters.user(OWNER_ID))
+@Client.on_message(filters.command("start") & filters.private)
 async def send_start(bot, message):
     await db.add_user(message.from_user.id, message.from_user.first_name)
     await home(bot, message.from_user)
 
 
-@Client.on_message(filters.command("help") & filters.private & filters.user(OWNER_ID))
+@Client.on_message(filters.command("help") & filters.private)
 async def send_help(bot, message):
     icon, title, body, tip, markup = help_screen()
     await say(bot, message.chat.id, icon, title, body, tip, markup)
 
 
-@Client.on_message(filters.command("info") & filters.private & filters.user(OWNER_ID))
+@Client.on_message(filters.command("info") & filters.private)
 async def send_info(bot, message):
     icon, title, body, tip, markup = await info_screen(message.from_user)
     await say(bot, message.chat.id, icon, title, body, tip, markup)
 
 
-@Client.on_message(filters.command("cancel") & filters.private & filters.user(OWNER_ID))
+@Client.on_message(filters.command("cancel") & filters.private)
 async def send_cancel(bot, message):
     user_id = message.from_user.id
     stopped = cancel_task(user_id)
     pending = flow_clear(user_id)
     pending = await end_login(user_id) or pending
     await say(bot, user_id, "✖️", "cancelled" if stopped or pending else "nothing to cancel")
+
+
+@Client.on_message(filters.command("login") & filters.private)
+async def send_login(bot, message):
+    await db.add_user(message.from_user.id, message.from_user.first_name)
+    await begin_login(bot, message.from_user.id)
+
+
+@Client.on_message(filters.command("logout") & filters.private)
+async def send_logout(bot, message):
+    user_id = message.from_user.id
+    session = await db.get_session(user_id)
+    if not session:
+        return await say(bot, user_id, "ℹ️", "already logged out", "आप पहले से ही लॉगआउट हैं।")
+    await end_login(user_id)
+    await logout(user_id)
+    await say(bot, user_id, "✅", "logged out", "आपका Telegram सेशन सफलतापूर्वक लॉगआउट हो गया है।")
+
+
+@Client.on_message(filters.command("setchannel") & filters.private)
+async def send_setchannel(bot, message):
+    user_id = message.from_user.id
+    await db.add_user(user_id, message.from_user.first_name)
+    flow_start(user_id, "chat")
+    title, question = ASK["chat"]
+    await say(bot, user_id, "📢", title, question, markup=cancel_kb())
+
+
+@Client.on_message(filters.command("id") & filters.private)
+async def send_id(bot, message):
+    user_id = message.from_user.id
+    await say(bot, user_id, "🆔", "your telegram id", f"<code>{user_id}</code>")
+
+
+def _is_owner(user_id):
+    return bool(ADMINS) and int(user_id) == int(ADMINS)
+
+
+async def _get_admin_ids():
+    doc = await db.col.find_one({"id": -1}) or {}
+    return [int(x) for x in (doc.get("admins") or [])]
+
+
+async def _set_admin_ids(ids):
+    await db.col.update_one({"id": -1}, {"$set": {"admins": [int(x) for x in ids]}}, upsert=True)
+
+
+async def _record_history(user_id, text):
+    await db.col.update_one(
+        {"id": int(user_id)},
+        {"$push": {"history": {"$each": [text], "$slice": -20}}},
+        upsert=True,
+    )
+
+
+@Client.on_message(filters.command("owner") & filters.private)
+async def send_owner(bot, message):
+    user_id = message.from_user.id
+    if not _is_owner(user_id):
+        return await say(bot, user_id, "⛔", "owner only", "Yeh command sirf owner ke liye hai.")
+    total_users = await db.col.count_documents({"id": {"$gt": 0}})
+    admins = await _get_admin_ids()
+    body = "\n".join([
+        row("owner id", ADMINS),
+        row("total users", total_users),
+        row("active tasks", len(ACTIVE)),
+        row("admins", ", ".join(str(a) for a in admins) or "none"),
+    ])
+    await say(bot, user_id, "👑", "owner panel", body, tip="/addadmin, /removeadmin, /backup, /broadcast")
+
+
+@Client.on_message(filters.command("status") & filters.private)
+async def send_status(bot, message):
+    user_id = message.from_user.id
+    job = ACTIVE.get(user_id)
+    if not job:
+        return await say(bot, user_id, "ℹ️", "status", "Abhi koi transfer task nahi chal raha hai.")
+    state_label = "paused" if getattr(job, "paused", False) else "running"
+    await say(bot, user_id, "⚡", f"live status · {state_label}", job.stats())
+
+
+@Client.on_message(filters.command("history") & filters.private)
+async def send_history(bot, message):
+    user_id = message.from_user.id
+    data = await db.get_user(user_id)
+    hist = data.get("history") or []
+    saved = data.get("saved", 0)
+    if not hist:
+        return await say(bot, user_id, "📜", "transfer history", row("posts saved", saved) + "\nAbhi koi recent history record nahi hai.")
+    body = row("posts saved", saved) + "\n\n" + "\n".join(f"• {escape(str(x))}" for x in hist[-10:])
+    await say(bot, user_id, "📜", "transfer history", body)
+
+
+@Client.on_message(filters.command("queue") & filters.private)
+async def send_queue(bot, message):
+    user_id = message.from_user.id
+    if user_id in ACTIVE:
+        job = ACTIVE[user_id]
+        body = row("active", f"{job.done}/{job.total}") + "\n" + row("queued", 0)
+    else:
+        body = row("active", "none") + "\n" + row("queued", 0)
+    await say(bot, user_id, "📋", "transfer queue", body)
+
+
+@Client.on_message(filters.command("backup") & filters.private)
+async def send_backup(bot, message):
+    user_id = message.from_user.id
+    if not _is_owner(user_id):
+        return await say(bot, user_id, "⛔", "owner only", "Yeh command sirf owner ke liye hai.")
+    import io, json as _json
+    docs = []
+    async for d in db.col.find({}):
+        d.pop("_id", None)
+        docs.append(d)
+    buf = io.BytesIO(_json.dumps(docs, indent=2, default=str, ensure_ascii=False).encode("utf-8"))
+    buf.name = "sanskari_bot_backup.json"
+    await bot.send_document(user_id, buf, caption=f"Database JSON backup ({len(docs)} records)")
+
+
+@Client.on_message(filters.command("pause") & filters.private)
+async def send_pause(bot, message):
+    user_id = message.from_user.id
+    job = ACTIVE.get(user_id)
+    if not job:
+        return await say(bot, user_id, "ℹ️", "pause", "Koi active transfer nahi chal raha hai.")
+    job.paused = True
+    await say(bot, user_id, "⏸", "paused", "Active transfer pause kar diya gaya hai. Chalu karne ke liye /resume bhejein.")
+
+
+@Client.on_message(filters.command("resume") & filters.private)
+async def send_resume(bot, message):
+    user_id = message.from_user.id
+    job = ACTIVE.get(user_id)
+    if not job:
+        return await say(bot, user_id, "ℹ️", "resume", "Koi active transfer nahi chal raha hai.")
+    job.paused = False
+    await say(bot, user_id, "▶️", "resumed", "Active transfer wapas chalu ho gaya hai.")
+
+
+@Client.on_message(filters.command("stop") & filters.private)
+async def send_stop(bot, message):
+    user_id = message.from_user.id
+    stopped = cancel_task(user_id)
+    if not stopped:
+        return await say(bot, user_id, "ℹ️", "stop", "Koi active transfer nahi chal raha hai.")
+    await say(bot, user_id, "⏹", "stopped", "Active transfer stop kar diya gaya hai.")
+
+
+@Client.on_message(filters.command("addadmin") & filters.private)
+async def send_addadmin(bot, message):
+    user_id = message.from_user.id
+    if not _is_owner(user_id):
+        return await say(bot, user_id, "⛔", "owner only", "Yeh command sirf owner ke liye hai.")
+    parts = (message.text or "").split()
+    if len(parts) < 2 or not parts[1].lstrip("-").isdigit():
+        return await say(bot, user_id, "⚠️", "usage", "<code>/addadmin 123456789</code>")
+    new_id = int(parts[1])
+    admins = await _get_admin_ids()
+    if new_id not in admins:
+        admins.append(new_id)
+        await _set_admin_ids(admins)
+    await say(bot, user_id, "✅", "admin added", f"Added: <code>{new_id}</code>\nTotal admins: {len(admins)}")
+
+
+@Client.on_message(filters.command("removeadmin") & filters.private)
+async def send_removeadmin(bot, message):
+    user_id = message.from_user.id
+    if not _is_owner(user_id):
+        return await say(bot, user_id, "⛔", "owner only", "Yeh command sirf owner ke liye hai.")
+    admins = await _get_admin_ids()
+    parts = (message.text or "").split()
+    if not admins:
+        return await say(bot, user_id, "ℹ️", "admins", "Abhi koi admin added nahi hai.")
+    if len(parts) < 2 or not parts[1].isdigit():
+        listing = "\n".join(f"{i+1}. <code>{a}</code>" for i, a in enumerate(admins))
+        return await say(bot, user_id, "⚠️", "remove admin", f"{listing}\n\nUse: <code>/removeadmin 1</code>")
+    idx = int(parts[1]) - 1
+    if not 0 <= idx < len(admins):
+        return await say(bot, user_id, "⚠️", "invalid serial", f"1 se {len(admins)} ke beech number do.")
+    removed = admins.pop(idx)
+    await _set_admin_ids(admins)
+    await say(bot, user_id, "✅", "admin removed", f"Removed: <code>{removed}</code>")
+
+@Client.on_message(filters.command("log") & filters.private)
+async def send_log(bot, message):
+    user_id = message.from_user.id
+    if not _is_owner(user_id):
+        return await say(bot, user_id, "⛔", "owner only", "Yeh command sirf owner ke liye hai.")
+    try:
+        from bot import get_live_logs
+        raw_log = get_live_logs(limit=60)
+    except Exception as e:
+        raw_log = f"Log fetch error: {e}"
+    # Telegram message limit safe slice (keeps latest lines)
+    if len(raw_log) > 3500:
+        raw_log = raw_log[-3500:]
+    text = (
+        "📜 <b>ʟɪᴠᴇ ʀᴇɴᴅᴇʀ ʟᴏɢꜱ</b> (tap to copy)\n"
+        "━━━━━━━━━━━━━━\n"
+        f"<code>{escape(raw_log)}</code>"
+    )
+    await bot.send_message(
+        user_id,
+        text,
+        parse_mode=HTML,
+        link_preview_options=NO_PREVIEW,
+    )
+
 
 
 # ======================================================================
@@ -1134,7 +1341,7 @@ async def show(message, user_id, page="settings"):
     await edit(message, icon, title, body, tip, markup)
 
 
-@Client.on_callback_query(filters.regex(r"^cfg:") & filters.user(OWNER_ID))
+@Client.on_callback_query(filters.regex(r"^cfg:"))
 async def menu(bot, query):
 
     parts = query.data.split(":")
@@ -1278,6 +1485,7 @@ class Job:
     def __init__(self, bot, user_id, source):
         self.bot, self.user_id, self.source = bot, user_id, source
         self.stop = False
+        self.paused = False
         self.acc = self.status = self.session = self.update = None
         self.premium = False
         self.seen, self.notes = set(), Counter()
@@ -1357,18 +1565,16 @@ async def execute(job):
     else:
         job.chat_to = user_id
 
-    dest_label = dest["title"] if dest else "Direct Chat / Saved Messages"
-    sync_job_start(job, dest_label)
     job.status = await say(bot, user_id, "⚡", "starting", job.stats(), markup=stop_kb())
     first, last = job.source["first"], job.source["last"]
     reason = "finished"
 
     for msg_id in range(first, last + 1):
-        await wait_if_paused(job)
+        while job.paused and not job.stop:
+            await asyncio.sleep(1)
         if job.stop:
             reason = "cancelled"
             break
-        sync_job_item(job, msg_id, "Transferring")
         if msg_id in job.seen:  # already sent as part of an album
             job.done += 1
             continue
@@ -1422,7 +1628,6 @@ async def execute(job):
     body = job.stats() + "\n" + row("result", reason)
     if job.notes:
         body += "\n\n" + "\n".join(f"• {escape(t)} ({n})" for t, n in job.notes.most_common(5))
-    sync_job_finish(job, reason)
     await edit(job.status, "🏁" if reason == "finished" else "⚠️", "task report", body)
 
 
@@ -1434,7 +1639,7 @@ async def begin_batch(bot, user_id):
                  markup=kb([button("✖️ cancel", "cfg:abort", RED)]))
 
 
-@Client.on_message(filters.command("batch") & filters.private & filters.user(OWNER_ID))
+@Client.on_message(filters.command("batch") & filters.private)
 async def batch_command(bot, message):
     await begin_batch(bot, message.from_user.id)
 
@@ -1514,7 +1719,7 @@ async def join(bot, user_id, link):
     await say(bot, user_id, "🔗", "join chat", text)
 
 
-@Client.on_message(filters.private & filters.incoming & ~filters.service & filters.user(OWNER_ID))
+@Client.on_message(filters.private & filters.incoming & ~filters.service)
 async def save(bot, message):
     text = message.text or ""
     origin = getattr(message, "forward_origin", None)
@@ -1545,7 +1750,7 @@ async def save(bot, message):
 # Receives the answers to step by step questions (runs before all other handlers).
 
 
-@Client.on_message(filters.private & filters.incoming & ~filters.service & filters.user(OWNER_ID), group=-1)
+@Client.on_message(filters.private & filters.incoming & ~filters.service, group=-1)
 async def answers(bot, message):
     user_id = message.from_user.id
     text = (message.text or "").strip()
@@ -1558,6 +1763,7 @@ async def answers(bot, message):
     if text.startswith("/"):
         if text != "/cancel":
             flow_clear(user_id)
+            await end_login(user_id)
             return
         flow_clear(user_id)
         await end_login(user_id)
@@ -1654,36 +1860,3 @@ async def handle(bot, message, user_id, text, state):
             return await wrong("Send a number only.")
         await put(user_id, "max_mb", int(text))
         return await done("Size limit saved.", "words")
-
-
-# Direct Owner Commands for Mr. Sanskari Personal Bot
-@Client.on_message(filters.command("login") & filters.private & filters.user(OWNER_ID))
-async def cmd_login_direct(bot, message):
-    await begin_login(bot, message.from_user.id)
-
-
-@Client.on_message(filters.command("logout") & filters.private & filters.user(OWNER_ID))
-async def cmd_logout_direct(bot, message):
-    await logout(message.from_user.id)
-    await message.reply_text("<b>Logged out.</b> Saved Telegram session clear ho gaya.")
-
-
-@Client.on_message(filters.command("setchannel") & filters.private & filters.user(OWNER_ID))
-async def cmd_setchannel_direct(bot, message):
-    parts = message.text.split(maxsplit=1)
-    if len(parts) < 2:
-        return await message.reply_text(
-            "<b>Set Destination</b>\n"
-            "Usage: <code>/setchannel -1001234567890</code> ya channel/group ki post forward karo."
-        )
-    target = parts[1].strip()
-    try:
-        chat_id = int(target)
-    except ValueError:
-        chat_id = target
-    try:
-        chat, topic = await check_chat(bot, chat_id, message.from_user.id)
-        body = await save_chat(bot, message.from_user.id, chat.id, topic)
-        await message.reply_text(f"<b>Destination set:</b>\n{body}")
-    except Exception as e:
-        await message.reply_text(f"<b>Destination set nahi ho paya:</b> <code>{e}</code>")

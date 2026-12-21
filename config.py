@@ -16,12 +16,8 @@ API_HASH = env("API_HASH", "")            # my.telegram.org
 BOT_TOKEN = env("BOT_TOKEN", "")          # @BotFather
 DB_URI = env("DB_URI", "")                # MongoDB connection string
 
-# Locked Owner Security (cannot be removed or changed)
-OWNER_ID = 8283878643
-CONTACT_USERNAME = "@isurajsethh"
-
 # Optional
-ADMINS = OWNER_ID
+ADMINS = int(env("ADMINS", "") or 0)      # your Telegram ID, for /broadcast
 START_PIC = env("START_PIC", "")          # image URL shown on /start
 WAITING_TIME = int(env("WAITING_TIME", "3"))  # seconds between posts (higher is safer)
 MAX_BATCH = int(env("MAX_BATCH", "1000"))     # most posts in one batch

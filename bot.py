@@ -1,4 +1,4 @@
-# Credit: Mr. Sanskari (@isurajsethh) | Base Core: VJ-Save-Restricted-Content
+# Credit: @VJ_Bots
 import asyncio
 import os
 import threading
@@ -12,15 +12,63 @@ except ImportError:
     pass
 
 from pyrogram import Client, types
-from config import API_ID, API_HASH, BOT_TOKEN, OWNER_ID
+from config import API_ID, API_HASH, BOT_TOKEN
 from TechVJ.db import db
+
+import sys
+from collections import deque
+
+_LIVE_LOGS = deque(maxlen=250)
+
+
+class _TeeStream:
+    def __init__(self, orig):
+        self._orig = orig
+        self._buf = ""
+
+    def write(self, data):
+        try:
+            self._orig.write(data)
+        except Exception:
+            pass
+        if not data:
+            return
+        self._buf += str(data)
+        while "\n" in self._buf:
+            line, self._buf = self._buf.split("\n", 1)
+            line = line.rstrip("\r")
+            if line:
+                _LIVE_LOGS.append(line)
+
+    def flush(self):
+        try:
+            self._orig.flush()
+        except Exception:
+            pass
+
+    def isatty(self):
+        return False
+
+
+def get_live_logs(limit=60):
+    lines = list(_LIVE_LOGS)[-limit:]
+    if not lines:
+        return "Abhi tak koi live log record nahi hua hai."
+    return "\n".join(lines)
+
+
+if not isinstance(sys.stdout, _TeeStream):
+    sys.stdout = _TeeStream(sys.stdout)
+if not isinstance(sys.stderr, _TeeStream):
+    sys.stderr = _TeeStream(sys.stderr)
+
 
 
 class Health(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b"Mr. Sanskari Personal Bot is running")
+        self.wfile.write(b"Bot is running")
 
     def do_HEAD(self):
         self.send_response(200)
@@ -42,13 +90,13 @@ class Bot(Client):
 
     def __init__(self):
         super().__init__(
-            "mr_sanskari_bot",
+            "techvj login",
             api_id=API_ID,
             api_hash=API_HASH,
             bot_token=BOT_TOKEN,
             plugins=dict(root="TechVJ"),
             workers=50,
-            max_concurrent_transmissions=8,
+            max_concurrent_transmissions=8,  # default is 1: one transfer at a time
             sleep_threshold=5
         )
 
@@ -75,13 +123,13 @@ class Bot(Client):
             types.BotCommand("stop", "Active transfer stop"),
             types.BotCommand("addadmin", "Numeric ID se admin add"),
             types.BotCommand("removeadmin", "Serial number se admin remove"),
+            types.BotCommand("log", "Live Render logs (tap to copy)"),
         ])
-        try:
+        try:  # show the command list behind the menu button
             await self.set_chat_menu_button(menu_button=types.MenuButtonCommands())
         except Exception as e:
             print(f"Menu button not set: {e}")
-        print(f"Mr. Sanskari Personal Bot Started | Owner ID: {OWNER_ID}")
-
+        print('Mr. Sanskari Bot Started | Updates: @Mr_Sanskari_Hub')
 
 if __name__ == "__main__":
     start_health_server()
