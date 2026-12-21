@@ -20,7 +20,7 @@ DB_URI = env("DB_URI", "")                # MongoDB connection string
 ADMINS = int(env("ADMINS", "") or 0)      # your Telegram ID, for /broadcast
 START_PIC = env("START_PIC", "")          # image URL shown on /start
 WAITING_TIME = int(env("WAITING_TIME", "3"))  # seconds between posts (higher is safer)
-MAX_BATCH = int(env("MAX_BATCH", "1000"))     # most posts in one batch
+MAX_BATCH = int(env("MAX_BATCH", "0"))        # 0 = unlimited range (no 1000 lock)
 
 _missing = [n for n in ("API_ID", "API_HASH", "BOT_TOKEN", "DB_URI") if not globals()[n]]
 if _missing:

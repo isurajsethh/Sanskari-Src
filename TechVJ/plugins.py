@@ -284,7 +284,8 @@ DELAYS = (0, 5, 10, 20, 30, 60)
 def default_prefs():
     return {
         "dest": None, "filters": {}, "caption_mode": "original", "caption": "", "buttons": [],
-        "thumb": None, "rename": "", "replace": [], "include": [], "exclude": [],
+        "thumb": None, "rename": "", "replace": [], "remove_words": [], "footer": "",
+        "include": [], "exclude": [],
         "block_ext": [], "max_mb": 0, "delay": 0,
         "album": True, "protect": False, "silent": False, "preview": True, "as_file": False,
     }
@@ -317,25 +318,33 @@ def skip_reason(s, kind, text="", filename="", size=0):
 
 
 def replace_words(s, html):
-    """Replace words in visible text only, leaving HTML tags alone."""
-    if not s["replace"]:
+    """Replace and remove words in visible text only, leaving HTML tags alone."""
+    if not s.get("replace") and not s.get("remove_words"):
         return html
-    parts = re.split(r"(<[^>]+>)", html)
+    parts = re.split(r"(<[^>]+>)", html or "")
     for i in range(0, len(parts), 2):
-        for old, new in s["replace"]:
+        for old, new in s.get("replace") or []:
             parts[i] = parts[i].replace(escape(old, quote=False), escape(new, quote=False))
+        for word in s.get("remove_words") or []:
+            if word:
+                parts[i] = parts[i].replace(escape(word, quote=False), "")
     return "".join(parts)
 
 
 def build_caption(s, original_html, filename="", size="", msg_id=0):
+    footer = (s.get("footer") or "").strip()
     if s["caption_mode"] == "remove":
-        return ""
+        return footer
     original = replace_words(s, original_html or "")
     if s["caption_mode"] != "custom":
-        return original
-    values = {"{caption}": original, "{filename}": escape(filename),
-              "{size}": size, "{id}": str(msg_id)}
-    return re.sub(r"\{(caption|filename|size|id)\}", lambda m: values[m[0]], s["caption"]).strip()
+        result = original
+    else:
+        values = {"{caption}": original, "{filename}": escape(filename),
+                  "{size}": size, "{id}": str(msg_id)}
+        result = re.sub(r"\{(caption|filename|size|id)\}", lambda m: values[m[0]], s["caption"]).strip()
+    if footer:
+        result = f"{result}\n\n{footer}" if result.strip() else footer
+    return result.strip()
 
 
 def new_name(s, filename, msg_id):
@@ -861,7 +870,11 @@ async def process(job, msg_id):
             await send_plain(job, msg, kind)
         return 1
     finally:
-        shutil.rmtree(folder, ignore_errors=True)
+        try:
+            if os.path.exists(folder):
+                shutil.rmtree(folder, ignore_errors=True)
+        except Exception:
+            pass
 
 
 # ======================================================================
@@ -1028,6 +1041,35 @@ async def send_id(bot, message):
 
 def _is_owner(user_id):
     return bool(ADMINS) and int(user_id) == int(ADMINS)
+
+async def is_allowed_user(user_id):
+    if not user_id:
+        return False
+    if _is_owner(user_id):
+        return True
+    try:
+        admins = await _get_admin_ids()
+        return int(user_id) in admins
+    except Exception:
+        return False
+
+
+async def deny_if_not_allowed(bot, user_id):
+    if await is_allowed_user(user_id):
+        return False
+    try:
+        await say(
+            bot,
+            user_id,
+            "⛔",
+            "private bot",
+            "Yeh bot sirf Owner aur authorised Admins ke liye hai.",
+            tip="Access ke liye owner se sampark karein.",
+        )
+    except Exception:
+        pass
+    return True
+
 
 
 async def _get_admin_ids():
@@ -1217,7 +1259,9 @@ ASK = {
     "btn_url": ("step 2 of 4 · button link", "Send the link the button opens.\nExample: <code>https://t.me/yourchannel</code>"),
     "thumb": ("thumbnail", "Send a photo. I will use it on videos and files."),
     "rename": ("rename files", "Send a name pattern.\n<code>{name}</code> old name, <code>{id}</code> post number\nExample: <code>{name} @mychannel</code>"),
-    "replace": ("word replace", "One rule per line:\n<code>old word => new word</code>\nLeave the right side empty to delete a word."),
+    "replace": ("word replace", "Ek ya zyada rules bhejo (ek line mein ek):\n<code>old word => new word</code>\n<code>word2 => new2</code>\nRight side khali chhodoge to word delete hoga."),
+    "remove_words": ("remove text", "Jin words/phrases ko caption/text se hatana hai, unhe <b>comma</b> ya <b>nayi line</b> se bhejo:\n<code>@oldchannel, promo text</code>"),
+    "footer": ("caption footer", "Har caption ke sabse niche lagne wala text/name/link bhejo.\nExample: <code>Powered By Mr. Sanskari\nhttps://t.me/Mr_Sanskari_Hub</code>"),
     "include": ("must have words", "Only posts with one of these words are saved.\nSeparate words with commas."),
     "exclude": ("blocked words", "Posts with any of these words are skipped.\nSeparate words with commas."),
     "block_ext": ("blocked file types", "Example: <code>zip, apk, exe</code>"),
@@ -1225,7 +1269,8 @@ ASK = {
 }
 
 CLEAR = {"caption": ("caption_mode", "original"), "thumb": ("thumb", None), "rename": ("rename", ""),
-         "replace": ("replace", []), "include": ("include", []), "exclude": ("exclude", []),
+         "replace": ("replace", []), "remove_words": ("remove_words", []), "footer": ("footer", ""),
+         "include": ("include", []), "exclude": ("exclude", []),
          "block_ext": ("block_ext", []), "max_mb": ("max_mb", 0), "chat": ("dest", None)}
 
 
@@ -1303,11 +1348,15 @@ async def screen(user_id, page="settings"):
                 "Your buttons are previewed below." if rows else "No buttons yet.",
                 InlineKeyboardMarkup(rows + controls + [nav()]))
 
-    if page in ("thumb", "rename", "replace"):
+    if page in ("thumb", "rename", "replace", "remove_words", "footer"):
         value = {"thumb": "set" if s["thumb"] else "not set",
                  "rename": s["rename"] or "not set",
-                 "replace": "\n".join(f"{a} => {b}" for a, b in s["replace"]) or "not set"}[page]
-        icon, title = {"thumb": ("🖼", "thumbnail"), "rename": ("✏️", "rename"), "replace": ("🔁", "word replace")}[page]
+                 "replace": "\n".join(f"{a} => {b}" for a, b in s["replace"]) or "not set",
+                 "remove_words": ", ".join(s.get("remove_words") or []) or "not set",
+                 "footer": s.get("footer") or "not set"}[page]
+        icon, title = {"thumb": ("🖼", "thumbnail"), "rename": ("✏️", "rename"),
+                       "replace": ("🔁", "word replace"), "remove_words": ("🧹", "remove text"),
+                       "footer": ("📌", "caption footer")}[page]
         return icon, title, row("current", value), "", kb(edit_clear(page, "set"), nav())
 
     if page == "options":
@@ -1331,7 +1380,8 @@ async def screen(user_id, page="settings"):
         pair(("📢 my channel", "chat"), ("🎯 filters", "filters")),
         pair(("📝 caption", "caption"), ("🔘 buttons", "buttons")),
         pair(("🖼 thumbnail", "thumb"), ("✏️ rename", "rename")),
-        pair(("🔁 word replace", "replace"), ("⚙️ options", "options")),
+        pair(("🔁 word replace", "replace"), ("🧹 remove text", "remove_words")),
+        pair(("📌 footer", "footer"), ("⚙️ options", "options")),
         [button("👤 account", "cfg:page:account", GREEN)],
         [button("♻️ reset all", "cfg:reset", RED)], nav("cfg:home")))
 
@@ -1347,6 +1397,8 @@ async def menu(bot, query):
     parts = query.data.split(":")
     action, arg = parts[1], parts[2] if len(parts) > 2 else None
     user_id, message = query.from_user.id, query.message
+    if not await is_allowed_user(user_id):
+        return await query.answer("Private bot: sirf Owner aur Admins ke liye.", show_alert=True)
 
     if action == "stop":
         stopped = cancel_task(user_id)
@@ -1568,58 +1620,81 @@ async def execute(job):
     job.status = await say(bot, user_id, "⚡", "starting", job.stats(), markup=stop_kb())
     first, last = job.source["first"], job.source["last"]
     reason = "finished"
+    CHUNK_SIZE = 1000
+    chunks = [(c, min(c + CHUNK_SIZE - 1, last)) for c in range(first, last + 1, CHUNK_SIZE)]
+    total_chunks = len(chunks)
 
-    for msg_id in range(first, last + 1):
-        while job.paused and not job.stop:
-            await asyncio.sleep(1)
-        if job.stop:
-            reason = "cancelled"
-            break
-        if msg_id in job.seen:  # already sent as part of an album
-            job.done += 1
-            continue
-        sent_before = job.sent
-        for attempt in range(3):
-            try:
-                job.sent += await process(job, msg_id)
-            except FloodWait as e:
-                if attempt < 2:
-                    await job.show(f"Telegram asked to wait {e.value}s")
-                    await asyncio.sleep(e.value + 1)
-                    continue
-                job.failed += 1
-                job.note("Telegram flood limit")
-            except Skip as e:
-                job.skipped += 1
-                job.note(str(e))
-            except NeedLogin:
-                reason = "login needed. Open /start → ⚙️ settings → account"
-                job.stop = True
-            except Unauthorized:
-                await db.set_session(user_id, None)
-                reason = "session expired. Login again from /start → ⚙️ settings"
-                job.stop = True
-            except Exception as e:
-                job.failed += 1
-                job.note(friendly(e))
-                if type(e).__name__ in FATAL:
-                    reason = friendly(e)
-                    job.stop = True
-            break
+    for chunk_idx, (chunk_start, chunk_end) in enumerate(chunks, start=1):
         if job.stop:
             if reason == "finished":
                 reason = "cancelled"
             break
-        job.done += 1
-        if msg_id < last:
-            if time.monotonic() - job.last_edit >= 5:
-                job.last_edit = time.monotonic()
-                job.refresh("")
-            wait = max(WAITING_TIME, job.s["delay"]) if job.sent > sent_before else 0
-            for _ in range(wait):
-                if job.stop:
-                    break
+        if total_chunks > 1:
+            job.refresh(f"📦 Chunk {chunk_idx}/{total_chunks}: posts {chunk_start} → {chunk_end}")
+        for msg_id in range(chunk_start, chunk_end + 1):
+            while job.paused and not job.stop:
                 await asyncio.sleep(1)
+            if job.stop:
+                reason = "cancelled"
+                break
+            if msg_id in job.seen:  # already sent as part of an album
+                job.done += 1
+                continue
+            sent_before = job.sent
+            for attempt in range(3):
+                try:
+                    job.sent += await process(job, msg_id)
+                except FloodWait as e:
+                    if attempt < 2:
+                        await job.show(f"Telegram asked to wait {e.value}s")
+                        await asyncio.sleep(e.value + 1)
+                        continue
+                    job.failed += 1
+                    job.note("Telegram flood limit")
+                except Skip as e:
+                    job.skipped += 1
+                    job.note(str(e))
+                except NeedLogin:
+                    reason = "login needed. Open /start → ⚙️ settings → account"
+                    job.stop = True
+                except Unauthorized:
+                    await db.set_session(user_id, None)
+                    reason = "session expired. Login again from /start → ⚙️ settings"
+                    job.stop = True
+                except Exception as e:
+                    job.failed += 1
+                    job.note(friendly(e))
+                    if type(e).__name__ in FATAL:
+                        reason = friendly(e)
+                        job.stop = True
+                break
+            if job.stop:
+                if reason == "finished":
+                    reason = "cancelled"
+                break
+            job.done += 1
+            if msg_id < last:
+                if time.monotonic() - job.last_edit >= 5:
+                    job.last_edit = time.monotonic()
+                    job.refresh(f"📦 Chunk {chunk_idx}/{total_chunks}: {chunk_start} → {chunk_end}" if total_chunks > 1 else "")
+                wait = max(WAITING_TIME, job.s["delay"]) if job.sent > sent_before else 0
+                for _ in range(wait):
+                    if job.stop:
+                        break
+                    await asyncio.sleep(1)
+        if not job.stop and chunk_idx < total_chunks:
+            try:
+                await say(
+                    bot,
+                    user_id,
+                    "✅",
+                    f"chunk {chunk_idx}/{total_chunks} complete",
+                    f"Completed: <code>{chunk_start}</code> → <code>{chunk_end}</code>\n"
+                    f"Starting next chunk: <code>{chunks[chunk_idx][0]}</code> → <code>{chunks[chunk_idx][1]}</code>",
+                )
+            except Exception:
+                pass
+            await asyncio.sleep(2)
 
     if job.update:  # a late progress edit must not overwrite the report
         await job.update
@@ -1668,14 +1743,16 @@ async def batch_input(bot, user_id, text, state):
         if not end or end["chat"] != source["chat"] or end["topic"] != source["topic"]:
             return await wrong("Send a link from the same chat and topic, or a number.")
         count = end["first"] - source["first"] + 1
-    if not 1 <= count <= MAX_BATCH:
-        return await wrong(f"A batch can have 1 to {MAX_BATCH} posts, and the last must come after the first.")
+    if count < 1 or (MAX_BATCH and count > MAX_BATCH):
+        return await wrong("Last post must come after the first post.")
     source["last"] = source["first"] + count - 1
     flow_start(user_id, "batch_ready", source=source)
     s = merge_prefs((await db.get_user(user_id)).get("settings"))
     off = [k for k in TYPES if not allowed(s, k)]
+    total_chunks = (count + 999) // 1000
     body = "\n".join([
         row("from post", source["first"]), row("to post", source["last"]), row("total", count),
+        row("chunks", f"{total_chunks} × 1000 (auto)"),
         row("send to", s["dest"]["title"] if s["dest"] else "default"),
         row("skipped types", ", ".join(off) or "none")])
     await say(bot, user_id, "📋", "batch details", body, tip="Check and press start.", markup=kb(
@@ -1738,7 +1815,7 @@ async def save(bot, message):
         source = parse_link(text)
     if not source:
         return
-    if source["last"] - source["first"] + 1 > MAX_BATCH:
+    if MAX_BATCH and (source["last"] - source["first"] + 1 > MAX_BATCH):
         return await say(bot, user_id, "⚠️", "too many posts", f"The limit is {MAX_BATCH}.")
     await run(bot, user_id, source)
 
@@ -1846,9 +1923,19 @@ async def handle(bot, message, user_id, text, state):
         rules = [[a.strip(), b.strip()] for a, sep, b in (line.partition("=>") for line in text.splitlines())
                  if sep and a.strip()]
         if not rules:
-            return await wrong("Use <code>old => new</code>")
-        await put(user_id, "replace", rules[:30])
-        return await done(f"{len(rules[:30])} rule(s) saved.", "replace")
+            return await wrong("Use <code>old => new</code> (ek ya zyada lines)")
+        await put(user_id, "replace", rules[:100])
+        return await done(f"{len(rules[:100])} rule(s) saved.", "replace")
+    if step == "remove_words":
+        raw_items = re.split(r"[,\n]+", text)
+        words = [w.strip() for w in raw_items if w.strip()]
+        if not words:
+            return await wrong("Kam se kam ek word bhejo.")
+        await put(user_id, "remove_words", words[:100])
+        return await done(f"{len(words[:100])} word(s) will be removed.", "remove_words")
+    if step == "footer":
+        await put(user_id, "footer", message.text.html.strip()[:1000])
+        return await done("Caption footer saved.", "footer")
     if step in ("include", "exclude", "block_ext"):
         words = [w.strip() for w in text.split(",") if w.strip()]
         if step == "block_ext":

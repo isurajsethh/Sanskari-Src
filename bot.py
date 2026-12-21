@@ -12,6 +12,9 @@ except ImportError:
     pass
 
 from pyrogram import Client, types
+import shutil
+import time
+from pathlib import Path
 from config import API_ID, API_HASH, BOT_TOKEN
 from TechVJ.db import db
 
@@ -78,6 +81,32 @@ class Health(BaseHTTPRequestHandler):
         pass
 
 
+
+def _cleanup_downloads_dir(max_age_sec=0):
+    dl_dir = Path("downloads")
+    if not dl_dir.exists():
+        return
+    now = time.time()
+    for entry in dl_dir.iterdir():
+        try:
+            if max_age_sec <= 0 or (now - entry.stat().st_mtime) >= max_age_sec:
+                if entry.is_dir():
+                    shutil.rmtree(entry, ignore_errors=True)
+                else:
+                    entry.unlink(missing_ok=True)
+        except Exception:
+            pass
+
+
+def start_temp_cleaner(interval_sec=300):
+    _cleanup_downloads_dir(0)
+    def _loop():
+        while True:
+            time.sleep(interval_sec)
+            _cleanup_downloads_dir(max_age_sec=180)
+    threading.Thread(target=_loop, daemon=True).start()
+
+
 def start_health_server():
     """Web hosts (Render, Koyeb) set PORT and expect an HTTP reply on it."""
     port = os.environ.get("PORT")
@@ -133,4 +162,5 @@ class Bot(Client):
 
 if __name__ == "__main__":
     start_health_server()
+    start_temp_cleaner(300)
     Bot().run()
