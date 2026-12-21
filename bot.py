@@ -52,7 +52,7 @@ class Bot(Client):
             sleep_threshold=5
         )
 
-    async def start(self):
+    async def start(self, *args, **kwargs):
         await super().start()
         await db.setup()
         await self.set_bot_commands([
