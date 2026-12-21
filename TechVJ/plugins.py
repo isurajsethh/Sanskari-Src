@@ -1,3 +1,10 @@
+
+# SANSKARI_OTP_UX_PATCH
+SANSKARI_SUPPORT_LINK = "https://t.me/+g5Qr_HnhdP5lZmY9"
+SANSKARI_UPDATES_LINK = "https://t.me/Mr_Sanskari_Hub"
+SANSKARI_OTP_REQ_TEXT = "ओटीपी का रिक्वेस्ट कर रहा हूं..."
+SANSKARI_OTP_SENT_TEXT = "ओटीपी भेजा गया कृपया दर्ज करें (उदाहरण: `1 2 3 4 5` — एक स्पेस करके डालें)"
+
 # Credit: @VJ_Bots
 # All bot logic in one file. Pyrogram loads it as a plugin.
 
@@ -530,7 +537,7 @@ async def login_step(bot, user_id, state, text):
             await client.connect()
             code = await client.send_code(phone)
             state.update(step="code", phone=phone, hash=code.phone_code_hash)
-            await say("OTP sent to your Telegram account.\n\n"
+            await say("OTP भेजा गया कृपया दर्ज करें (उदाहरण: `1 2 3 4 5` — एक स्पेस करके डालें) to your Telegram account.\n\n"
                       "Send it with spaces: if the OTP is <code>12345</code>, send <code>1 2 3 4 5</code>.")
 
         elif state["step"] == "code":
@@ -924,7 +931,7 @@ def home_kb():
         [button("⚙️ settings", "cfg:settings", GREEN), button("📦 batch", "cfg:batch", GREEN)],
         [button("📖 help", "cfg:help"), button("📊 my details", "cfg:info")],
         [button("❣️ developer", style=RED, url="https://t.me/isurajsethh")],
-        [button("🔍 support", url="https://t.me/isurajsethh"),
+        [button("🔍 support", url="https://t.me/+g5Qr_HnhdP5lZmY9"),
          button("🤖 updates", url="https://t.me/isurajsethh")])
 
 
