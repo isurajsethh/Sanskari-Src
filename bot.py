@@ -52,8 +52,8 @@ class Bot(Client):
             sleep_threshold=5
         )
 
-    async def start(self):
-        await super().start()
+    async def start(self, *args, **kwargs):
+        await super().start(*args, **kwargs)
         await db.setup()
         await self.set_bot_commands([
             types.BotCommand("start", "Main menu aur Mr. Sanskari welcome"),
