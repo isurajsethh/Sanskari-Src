@@ -933,9 +933,9 @@ def home_kb():
     return kb(
         [button("⚙️ settings", "cfg:settings", GREEN), button("📦 batch", "cfg:batch", GREEN)],
         [button("📖 help", "cfg:help"), button("📊 my details", "cfg:info")],
-        [button("❣️ developer", style=RED, url="https://t.me/mr_sanskari_i")],
+        [button("❣️ developer", style=RED, url="https://t.me/Isurajsethh")],
         [button("🔍 support", url="https://t.me/mr_sanskari_i"),
-         button("🤖 updates", url="https://t.me/mr_sanskari_i")])
+         button("🤖 updates", url="https://t.me/Mr_Sanskari_Hub")])
 
 
 def back():
