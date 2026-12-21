@@ -25,3 +25,6 @@ MAX_BATCH = int(env("MAX_BATCH", "1000"))     # most posts in one batch
 _missing = [n for n in ("API_ID", "API_HASH", "BOT_TOKEN", "DB_URI") if not globals()[n]]
 if _missing:
     raise SystemExit(f"Fill these in config.py or the environment: {', '.join(_missing)}")
+
+OWNER_ID = int(env("OWNER_ID", "") or ADMINS or 0)
+CONTACT_USERNAME = env("CONTACT_USERNAME", "Isurajsethh")
