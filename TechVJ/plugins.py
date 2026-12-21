@@ -1,11 +1,3 @@
-# SANSKARI_CMD_STATE_GUARD: commands clear stale login state
-
-# SANSKARI_OTP_UX_PATCH
-SANSKARI_SUPPORT_LINK = "https://t.me/mr_sanskari_i"
-SANSKARI_UPDATES_LINK = "https://t.me/Mr_Sanskari_Hub"
-SANSKARI_OTP_REQ_TEXT = "ओटीपी का रिक्वेस्ट कर रहा हूं..."
-SANSKARI_OTP_SENT_TEXT = "ओटीपी भेजा गया कृपया दर्ज करें (उदाहरण: `1 2 3 4 5` — एक स्पेस करके डालें)"
-
 # Credit: @VJ_Bots
 # All bot logic in one file. Pyrogram loads it as a plugin.
 
@@ -523,8 +515,8 @@ async def finish_login(bot, user_id, state):
 
 
 async def login_step(bot, user_id, state, text):
-    async def say(msg, markup=None):
-        await say(bot, user_id, "🔐", "login", msg, markup=markup or cancel_kb())
+    async def say(msg):
+        await say(bot, user_id, "🔐", "login", msg, markup=cancel_kb())
 
     async def fail(msg):
         await end_login(user_id)
@@ -538,7 +530,7 @@ async def login_step(bot, user_id, state, text):
             await client.connect()
             code = await client.send_code(phone)
             state.update(step="code", phone=phone, hash=code.phone_code_hash)
-            await say("ओटीपी भेजा गया कृपया दर्ज करें (उदाहरण: 1 2 3 4 5 — एक स्पेस करके डालें) to your Telegram account.\n\n"
+            await say("OTP sent to your Telegram account.\n\n"
                       "Send it with spaces: if the OTP is <code>12345</code>, send <code>1 2 3 4 5</code>.")
 
         elif state["step"] == "code":
@@ -600,8 +592,6 @@ KINDS = FILE_TYPES + ("contact", "venue", "location", "poll", "dice")
 ALBUM = {"photo": "InputMediaPhoto", "video": "InputMediaVideo",
          "document": "InputMediaDocument", "audio": "InputMediaAudio"}
 
-
-    # logout_done_msg: ensure state cleanup fallback
 
 class Skip(Exception):
     """Post left out on purpose or impossible to send."""
@@ -933,9 +923,9 @@ def home_kb():
     return kb(
         [button("⚙️ settings", "cfg:settings", GREEN), button("📦 batch", "cfg:batch", GREEN)],
         [button("📖 help", "cfg:help"), button("📊 my details", "cfg:info")],
-        [button("❣️ developer", style=RED, url="https://t.me/Isurajsethh")],
-        [button("🔍 support", url="https://t.me/mr_sanskari_i"),
-         button("🤖 updates", url="https://t.me/Mr_Sanskari_Hub")])
+        [button("❣️ developer", style=RED, url="https://t.me/isurajsethh")],
+        [button("🔍 support", url="https://t.me/isurajsethh"),
+         button("🤖 updates", url="https://t.me/isurajsethh")])
 
 
 def back():
