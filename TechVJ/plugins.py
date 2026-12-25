@@ -114,6 +114,32 @@ LINK_RE = re.compile(
 INVITE_RE = re.compile(r"(?:t|telegram)\.me/(?:\+|joinchat/)[\w\-]+")
 
 
+
+CHAN_LINK_RE = re.compile(
+    r"(?:https?://)?(?:t|telegram)\.me/(?P<kind>c/)?(?P<chat>@?[\w]+)(?:/(?P<topic>\d+))?/?$"
+)
+
+
+def parse_channel_link(text):
+    """Parse a channel/group/topic link WITHOUT post ID for 1->end full batch."""
+    t = (text or "").strip()
+    if not t or parse_link(t) or INVITE_RE.search(t):
+        return None
+    if t.startswith("@") and re.fullmatch(r"@[A-Za-z0-9_]{4,}", t):
+        return {"kind": "public", "chat": t[1:], "first": 1, "last": 0, "topic": None, "full": True}
+    m = CHAN_LINK_RE.fullmatch(t)
+    if not m:
+        return None
+    kind = (m["kind"] or "").rstrip("/")
+    chat = m["chat"].lstrip("@")
+    if kind == "c":
+        if not chat.isdigit():
+            return None
+        chat = int(f"-100{chat}")
+    topic = int(m["topic"]) if m["topic"] else None
+    return {"kind": "private" if kind == "c" else "public", "chat": chat, "first": 1, "last": 0, "topic": topic, "full": True}
+
+
 def parse_link(text):
     """Return a job dict {kind, chat, first, last, topic} or None."""
     match = LINK_RE.search(text or "")
@@ -284,7 +310,7 @@ DELAYS = (0, 5, 10, 20, 30, 60)
 def default_prefs():
     return {
         "dest": None, "filters": {}, "caption_mode": "original", "caption": "", "buttons": [],
-        "thumb": None, "rename": "", "replace": [], "remove_words": [], "footer": "",
+        "thumb": None, "rename": "", "replace": [], "remove_words": [], "footer": "", "end_msg": "",
         "include": [], "exclude": [],
         "block_ext": [], "max_mb": 0, "delay": 0,
         "album": True, "protect": False, "silent": False, "preview": True, "as_file": False,
@@ -1270,6 +1296,7 @@ ASK = {
     "replace": ("word replace", "Ek ya zyada rules bhejo (ek line mein ek):\n<code>old word => new word</code>\n<code>word2 => new2</code>\nRight side khali chhodoge to word delete hoga."),
     "remove_words": ("remove text", "Jin words/phrases ko caption/text se hatana hai, unhe <b>comma</b> ya <b>nayi line</b> se bhejo:\n<code>@oldchannel, promo text</code>"),
     "footer": ("caption footer", "Har caption ke sabse niche lagne wala text/name/link bhejo.\nExample: <code>Powered By Mr. Sanskari\nhttps://t.me/Mr_Sanskari_Hub</code>"),
+    "end_msg": ("last message", "Task complete hote hi sabse aakhir mein bhejne wala message/link set karein."),
     "include": ("must have words", "Only posts with one of these words are saved.\nSeparate words with commas."),
     "exclude": ("blocked words", "Posts with any of these words are skipped.\nSeparate words with commas."),
     "block_ext": ("blocked file types", "Example: <code>zip, apk, exe</code>"),
@@ -1277,7 +1304,7 @@ ASK = {
 }
 
 CLEAR = {"caption": ("caption_mode", "original"), "thumb": ("thumb", None), "rename": ("rename", ""),
-         "replace": ("replace", []), "remove_words": ("remove_words", []), "footer": ("footer", ""),
+         "replace": ("replace", []), "remove_words": ("remove_words", []), "footer": ("footer", ""), "end_msg": ("end_msg", ""),
          "include": ("include", []), "exclude": ("exclude", []),
          "block_ext": ("block_ext", []), "max_mb": ("max_mb", 0), "chat": ("dest", None)}
 
@@ -1356,16 +1383,22 @@ async def screen(user_id, page="settings"):
                 "Your buttons are previewed below." if rows else "No buttons yet.",
                 InlineKeyboardMarkup(rows + controls + [nav()]))
 
-    if page in ("thumb", "rename", "replace", "remove_words", "footer"):
+    if page in ("thumb", "rename", "replace", "remove_words", "footer", "end_msg"):
         value = {"thumb": "set" if s["thumb"] else "not set",
                  "rename": s["rename"] or "not set",
                  "replace": "\n".join(f"{a} => {b}" for a, b in s["replace"]) or "not set",
                  "remove_words": ", ".join(s.get("remove_words") or []) or "not set",
-                 "footer": s.get("footer") or "not set"}[page]
+                 "footer": s.get("footer") or "not set",
+                 "end_msg": s.get("end_msg") or "not set"}[page]
         icon, title = {"thumb": ("🖼", "thumbnail"), "rename": ("✏️", "rename"),
                        "replace": ("🔁", "word replace"), "remove_words": ("🧹", "remove text"),
-                       "footer": ("📌", "caption footer")}[page]
-        return icon, title, row("current", value), "", kb(edit_clear(page, "set"), nav())
+                       "footer": ("📌", "caption footer"), "end_msg": ("📩", "last message")}[page]
+        extra_rows = []
+        if page == "replace" and s.get("replace"):
+            extra_rows.append([button("➖ undo last", "cfg:rundo", RED), button("🗑 clear all", "cfg:rclear", RED)])
+        if page == "remove_words" and s.get("remove_words"):
+            extra_rows.append([button("➖ undo last", "cfg:wundo", RED), button("🗑 clear all", "cfg:wclear", RED)])
+        return icon, title, row("current", value), "", kb(edit_clear(page, "set"), *extra_rows, nav())
 
     if page == "options":
         lines, rows = [], []
@@ -1389,7 +1422,8 @@ async def screen(user_id, page="settings"):
         pair(("📝 caption", "caption"), ("🔘 buttons", "buttons")),
         pair(("🖼 thumbnail", "thumb"), ("✏️ rename", "rename")),
         pair(("🔁 word replace", "replace"), ("🧹 remove text", "remove_words")),
-        pair(("📌 footer", "footer"), ("⚙️ options", "options")),
+        pair(("📌 footer", "footer"), ("📩 last message", "end_msg")),
+        [button("⚙️ options", "cfg:options" if False else "cfg:page:options")],
         [button("👤 account", "cfg:page:account", GREEN)],
         [button("♻️ reset all", "cfg:reset", RED)], nav("cfg:home")))
 
@@ -1549,6 +1583,8 @@ class Job:
         self.acc = self.status = self.session = self.update = None
         self.premium = False
         self.seen, self.notes = set(), Counter()
+        self.topic_links = []
+        self._last_topic_key = None
         self.sent = self.skipped = self.failed = self.done = 0
         self.total = source["last"] - source["first"] + 1
         self.last_edit = 0
@@ -1608,6 +1644,134 @@ async def run(bot, user_id, source):
         await safe_disconnect(job.acc)
 
 
+
+def _post_link(chat_id, msg_id, username=None):
+    if username:
+        return f"https://t.me/{username}/{msg_id}"
+    s = str(chat_id)
+    if s.startswith("-100"):
+        return f"https://t.me/c/{s[4:]}/{msg_id}"
+    return f"https://t.me/{s}/{msg_id}"
+
+
+def _detect_topic_label(msg):
+    thread_id = getattr(msg, "message_thread_id", None)
+    if thread_id:
+        return f"Topic #{thread_id}"
+    raw_text = str(getattr(msg, "caption", None) or getattr(msg, "text", None) or "")
+    for subj in ("physics", "chemistry", "mathematics", "maths", "math", "biology", "english", "hindi", "history", "geography", "polity", "economics"):
+        if re.search(rf"\b{subj}\b", raw_text, flags=re.IGNORECASE):
+            return subj.capitalize()
+    return None
+
+
+
+async def _hard_temp_wipe():
+    try:
+        from bot import _cleanup_downloads_dir
+        _cleanup_downloads_dir(0)
+    except Exception:
+        shutil.rmtree("downloads", ignore_errors=True)
+
+
+async def scan_batch_preview(bot, user_id, source):
+    """Scan a range (or probe 1->end) and return summary text."""
+    first = int(source.get("first") or 1)
+    last = int(source.get("last") or 0)
+    is_full = bool(source.get("full") or last == 0)
+    counts = Counter()
+    session = await db.get_session(user_id)
+    if not session:
+        return (
+            row("mode", "full channel (1 → end)" if is_full else "batch range") + "\n"
+            + row("from post", first) + "\n"
+            + row("to post", "auto-end" if is_full else last) + "\n"
+            + "<i>Login karein exact video/photo/doc count scan ke liye.</i>"
+        )
+    acc = user_client(f"scan_{user_id}", session)
+    try:
+        await acc.connect()
+        try:
+            acc.me = await acc.get_me()
+        except Exception:
+            pass
+        if is_full:
+            # Fast probe for last post ID (binary-style exponential jump up to 100k)
+            hi = 100
+            last_valid = 1
+            while hi <= 200000:
+                try:
+                    m = await acc.get_messages(source["chat"], hi)
+                    if m and not m.empty:
+                        last_valid = hi
+                        hi *= 2
+                        continue
+                except Exception:
+                    pass
+                break
+            # Quick check a bit above last_valid
+            lo = last_valid
+            top = min(hi, lo + 2000)
+            while lo < top:
+                mid = (lo + top + 1) // 2
+                try:
+                    m = await acc.get_messages(source["chat"], mid)
+                    if m and not m.empty:
+                        lo = mid
+                    else:
+                        top = mid - 1
+                except Exception:
+                    top = mid - 1
+            last = max(first, lo)
+            source["last"] = last
+        total = max(0, last - first + 1)
+        sample_ids = list(range(first, last + 1))
+        if len(sample_ids) > 200:
+            step = max(1, len(sample_ids) // 200)
+            sample_ids = sample_ids[::step][:200]
+            sampled = True
+        else:
+            sampled = False
+        for chunk_start in range(0, len(sample_ids), 100):
+            ids = sample_ids[chunk_start:chunk_start + 100]
+            try:
+                msgs = await acc.get_messages(source["chat"], ids)
+                if not isinstance(msgs, list):
+                    msgs = [msgs]
+                for m in msgs:
+                    if not m or m.empty:
+                        counts["empty"] += 1
+                    elif not in_topic(type("_J", (), {"source": source})(), m):
+                        counts["other_topic"] += 1
+                    else:
+                        k = kind_of(m) or "other"
+                        counts[k] += 1
+            except FloodWait as e:
+                await asyncio.sleep(min(e.value, 15))
+            except Exception:
+                break
+        label_suffix = " (approx)" if sampled else ""
+        factor = (total / len(sample_ids)) if sampled and sample_ids else 1.0
+        est = lambda k: int(round(counts.get(k, 0) * factor))
+        chunks_cnt = (total + 999) // 1000 if total else 1
+        lines = [
+            row("from post", first),
+            row("to post", last),
+            row("total posts", f"{total}{label_suffix}"),
+            row("chunks", f"{chunks_cnt} × 1000 (auto)"),
+            row("videos", f"{est('video')}{label_suffix}"),
+            row("photos", f"{est('photo')}{label_suffix}"),
+            row("documents", f"{est('document')}{label_suffix}"),
+            row("audio/text", f"{est('audio') + est('text')}{label_suffix}"),
+            row("rest & wipe", "har 100 posts par 60s"),
+        ]
+        return "\n".join(lines)
+    except Exception as e:
+        return row("scan note", escape(friendly(e))) + "\n" + row("from post", first) + "\n" + row("to post", last or "auto-end")
+    finally:
+        await safe_disconnect(acc)
+
+
 async def execute(job):
     bot, user_id = job.bot, job.user_id
     user = await db.get_user(user_id)
@@ -1651,7 +1815,21 @@ async def execute(job):
             sent_before = job.sent
             for attempt in range(3):
                 try:
-                    job.sent += await process(job, msg_id)
+                    added_count = await process(job, msg_id)
+                    job.sent += added_count
+                    if added_count:
+                        try:
+                            src_chat = job.source["chat"]
+                            src_msg = await fetch(await job.account(), src_chat, msg_id) if job.session else None
+                            label = _detect_topic_label(src_msg) if src_msg else None
+                            key = label or f"chat:{src_chat}"
+                            if key != job._last_topic_key:
+                                job._last_topic_key = key
+                                dest_id = job.chat_to
+                                link_url = _post_link(dest_id, msg_id)
+                                job.topic_links.append((label or "Material", link_url))
+                        except Exception:
+                            pass
                 except FloodWait as e:
                     if attempt < 2:
                         await job.show(f"Telegram asked to wait {e.value}s")
@@ -1681,7 +1859,15 @@ async def execute(job):
                     reason = "cancelled"
                 break
             job.done += 1
-            if msg_id < last:
+            # 100-post rest + hard temp wipe to prevent Render storage from filling
+            if job.done % 100 == 0 and msg_id < last and not job.stop:
+                await _hard_temp_wipe()
+                job.refresh(f"🧹 100 posts done! Temp wipe + 60s rest... (Chunk {chunk_idx}/{total_chunks})")
+                for _ in range(60):
+                    if job.stop:
+                        break
+                    await asyncio.sleep(1)
+            elif msg_id < last:
                 if time.monotonic() - job.last_edit >= 5:
                     job.last_edit = time.monotonic()
                     job.refresh(f"📦 Chunk {chunk_idx}/{total_chunks}: {chunk_start} → {chunk_end}" if total_chunks > 1 else "")
@@ -1712,6 +1898,23 @@ async def execute(job):
     if job.notes:
         body += "\n\n" + "\n".join(f"• {escape(t)} ({n})" for t, n in job.notes.most_common(5))
     await edit(job.status, "🏁" if reason == "finished" else "⚠️", "task report", body)
+    if reason == "finished":
+        if job.topic_links:
+            lines = [f"• <b>{escape(lbl)}</b> → <a href=\"{escape(url, quote=True)}\">Open First Post</a>"
+                     for lbl, url in job.topic_links[:30]]
+            idx_text = "📑 <b>ʙᴀᴛᴄʜ ɪɴᴅᴇx</b>\n━━━━━━━━━━━━━━\n" + "\n".join(lines)
+            try:
+                await bot.send_message(job.chat_to, idx_text, parse_mode=HTML,
+                                       message_thread_id=job.topic, link_preview_options=NO_PREVIEW)
+            except Exception:
+                pass
+        end_msg = (job.s.get("end_msg") or "").strip()
+        if end_msg:
+            try:
+                await bot.send_message(job.chat_to, end_msg, parse_mode=HTML,
+                                       message_thread_id=job.topic, link_preview_options=NO_PREVIEW)
+            except Exception:
+                pass
 
 
 # ---------- batch command ----------
@@ -1721,6 +1924,34 @@ async def begin_batch(bot, user_id):
     await say(bot, user_id, "📦", "batch · step 1 of 2", "Send the <b>first</b> post link.",
                  markup=kb([button("✖️ cancel", "cfg:abort", RED)]))
 
+
+
+@Client.on_message(filters.command("fullbatch") & filters.private)
+async def fullbatch_command(bot, message):
+    user_id = message.from_user.id
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) < 2:
+        return await say(
+            bot,
+            user_id,
+            "♾️",
+            "full channel batch",
+            "Channel/group/topic ka seedha link bhejo (bina post ID ke):\n<code>https://t.me/c/1234567890</code>\n<code>https://t.me/channelname</code>",
+        )
+    source = parse_channel_link(parts[1]) or parse_link(parts[1])
+    if not source:
+        return await say(bot, user_id, "⚠️", "invalid link", "Valid channel/group/topic link bhejo.")
+    source["first"] = 1
+    source["last"] = 0
+    source["full"] = True
+    flow_start(user_id, "batch_ready", source=source)
+    scan_msg = await say(bot, user_id, "🔍", "scanning channel", "1 → end probe aur material count chal raha hai...")
+    scan_body = await scan_batch_preview(bot, user_id, source)
+    s = merge_prefs((await db.get_user(user_id)).get("settings"))
+    body = scan_body + "\n" + row("send to", s["dest"]["title"] if s["dest"] else "default")
+    await edit(scan_msg, "📋", "full batch preview", body, tip="Start dabate hi 1 se end tak chalega.", markup=kb(
+        [button("▶️ start forwarding", "cfg:bstart", GREEN)],
+        [button("⚙️ settings", "cfg:settings"), button("✖️ cancel", "cfg:abort", RED)]))
 
 @Client.on_message(filters.command("batch") & filters.private)
 async def batch_command(bot, message):
@@ -1757,14 +1988,12 @@ async def batch_input(bot, user_id, text, state):
     flow_start(user_id, "batch_ready", source=source)
     s = merge_prefs((await db.get_user(user_id)).get("settings"))
     off = [k for k in TYPES if not allowed(s, k)]
-    total_chunks = (count + 999) // 1000
-    body = "\n".join([
-        row("from post", source["first"]), row("to post", source["last"]), row("total", count),
-        row("chunks", f"{total_chunks} × 1000 (auto)"),
-        row("send to", s["dest"]["title"] if s["dest"] else "default"),
-        row("skipped types", ", ".join(off) or "none")])
-    await say(bot, user_id, "📋", "batch details", body, tip="Check and press start.", markup=kb(
-        [button("▶️ start", "cfg:bstart", GREEN), button("✖️ cancel", "cfg:abort", RED)]))
+    scan_msg = await say(bot, user_id, "🔍", "scanning batch", "Material count check ho raha hai...")
+    scan_body = await scan_batch_preview(bot, user_id, source)
+    body = scan_body + "\n" + row("send to", s["dest"]["title"] if s["dest"] else "default") + "\n" + row("skipped types", ", ".join(off) or "none")
+    await edit(scan_msg, "📋", "batch preview", body, tip="Check karke start forwarding dabayein.", markup=kb(
+        [button("▶️ start forwarding", "cfg:bstart", GREEN)],
+        [button("⚙️ settings", "cfg:settings"), button("✖️ cancel", "cfg:abort", RED)]))
 
 
 async def start_pending_batch(bot, user_id, message):
@@ -1821,6 +2050,17 @@ async def save(bot, message):
         if invite:
             return await join(bot, user_id, "https://" + invite.group(0))
         source = parse_link(text)
+        if not source:
+            chan_src = parse_channel_link(text)
+            if chan_src:
+                flow_start(user_id, "batch_ready", source=chan_src)
+                scan_msg = await say(bot, user_id, "🔍", "scanning channel", "1 → end probe aur material count chal raha hai...")
+                scan_body = await scan_batch_preview(bot, user_id, chan_src)
+                s = merge_prefs((await db.get_user(user_id)).get("settings"))
+                body = scan_body + "\n" + row("send to", s["dest"]["title"] if s["dest"] else "default")
+                return await edit(scan_msg, "📋", "full batch preview", body, tip="Start dabate hi 1 se end tak chalega.", markup=kb(
+                    [button("▶️ start forwarding", "cfg:bstart", GREEN)],
+                    [button("⚙️ settings", "cfg:settings"), button("✖️ cancel", "cfg:abort", RED)]))
     if not source:
         return
     if MAX_BATCH and (source["last"] - source["first"] + 1 > MAX_BATCH):
@@ -1928,22 +2168,29 @@ async def handle(bot, message, user_id, text, state):
         await put(user_id, "rename", text[:100])
         return await done("Name pattern saved.", "rename")
     if step == "replace":
-        rules = [[a.strip(), b.strip()] for a, sep, b in (line.partition("=>") for line in text.splitlines())
-                 if sep and a.strip()]
-        if not rules:
+        new_rules = [[a.strip(), b.strip()] for a, sep, b in (line.partition("=>") for line in text.splitlines())
+                     if sep and a.strip()]
+        if not new_rules:
             return await wrong("Use <code>old => new</code> (ek ya zyada lines)")
-        await put(user_id, "replace", rules[:100])
-        return await done(f"{len(rules[:100])} rule(s) saved.", "replace")
+        existing = list((await get_settings(user_id)).get("replace") or [])
+        merged = (existing + new_rules)[:100]
+        await put(user_id, "replace", merged)
+        return await done(f"Added {len(new_rules)} rule(s). Total: {len(merged)}.", "replace")
     if step == "remove_words":
         raw_items = re.split(r"[,\n]+", text)
-        words = [w.strip() for w in raw_items if w.strip()]
-        if not words:
+        new_words = [w.strip() for w in raw_items if w.strip()]
+        if not new_words:
             return await wrong("Kam se kam ek word bhejo.")
-        await put(user_id, "remove_words", words[:100])
-        return await done(f"{len(words[:100])} word(s) will be removed.", "remove_words")
+        existing = list((await get_settings(user_id)).get("remove_words") or [])
+        merged = (existing + new_words)[:100]
+        await put(user_id, "remove_words", merged)
+        return await done(f"Added {len(new_words)} word(s). Total: {len(merged)}.", "remove_words")
     if step == "footer":
         await put(user_id, "footer", message.text.html.strip()[:1000])
         return await done("Caption footer saved.", "footer")
+    if step == "end_msg":
+        await put(user_id, "end_msg", message.text.html.strip()[:1500])
+        return await done("Last message saved.", "end_msg")
     if step in ("include", "exclude", "block_ext"):
         words = [w.strip() for w in text.split(",") if w.strip()]
         if step == "block_ext":

@@ -84,18 +84,27 @@ class Health(BaseHTTPRequestHandler):
 
 def _cleanup_downloads_dir(max_age_sec=0):
     dl_dir = Path("downloads")
-    if not dl_dir.exists():
-        return
     now = time.time()
-    for entry in dl_dir.iterdir():
-        try:
-            if max_age_sec <= 0 or (now - entry.stat().st_mtime) >= max_age_sec:
-                if entry.is_dir():
-                    shutil.rmtree(entry, ignore_errors=True)
-                else:
-                    entry.unlink(missing_ok=True)
-        except Exception:
-            pass
+    if dl_dir.exists():
+        for entry in dl_dir.iterdir():
+            try:
+                if max_age_sec <= 0 or (now - entry.stat().st_mtime) >= max_age_sec:
+                    if entry.is_dir():
+                        shutil.rmtree(entry, ignore_errors=True)
+                    else:
+                        entry.unlink(missing_ok=True)
+            except Exception:
+                pass
+    # Clean stray *.temp / *.part files in working directory without touching *.session*
+    cwd = Path(".")
+    for pat in ("*.temp", "*.part", "*.tmp"):
+        for entry in cwd.glob(pat):
+            try:
+                if entry.is_file() and ".session" not in entry.name:
+                    if max_age_sec <= 0 or (now - entry.stat().st_mtime) >= max_age_sec:
+                        entry.unlink(missing_ok=True)
+            except Exception:
+                pass
 
 
 def start_temp_cleaner(interval_sec=300):
@@ -139,6 +148,7 @@ class Bot(Client):
             types.BotCommand("logout", "Telegram session logout"),
             types.BotCommand("setchannel", "Destination channel/group/topic set"),
             types.BotCommand("batch", "Range ya batch transfer"),
+            types.BotCommand("fullbatch", "Channel/topic 1 se end tak"),
             types.BotCommand("info", "Details aur session status"),
             types.BotCommand("cancel", "Active task ya flow cancel"),
             types.BotCommand("id", "Apni Telegram ID"),
